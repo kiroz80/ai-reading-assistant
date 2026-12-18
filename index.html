@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 독서 선생님 | 브라우저 실습</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f1e8;color:#243d32;font:16px/1.65 system-ui,sans-serif}main{max-width:900px;margin:auto;padding:36px 18px 60px}header{margin:0 0 26px}h1{font-size:clamp(29px,5vw,45px);letter-spacing:-.045em;margin:0}h2{font-size:20px;margin:0 0 14px}p{margin:7px 0;color:#5c6b61}.card{background:#fffdf8;border:1px solid #d7ded3;border-radius:18px;padding:24px;margin-bottom:16px}label{display:block;font-weight:650;margin:12px 0 5px}input,select,textarea{font:inherit;color:inherit;background:white;border:1px solid #b9c7ba;border-radius:9px;padding:11px;width:100%}textarea{min-height:130px;resize:vertical}button{font:inherit;font-weight:650;border:0;background:#315e48;color:white;border-radius:9px;padding:12px 18px;cursor:pointer}button:disabled{opacity:.5;cursor:wait}button:focus-visible{outline:3px solid #ad8542;outline-offset:3px}.actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}.secondary{background:#e2e9de;color:#294b39}.status{font-size:14px;min-height:26px;overflow-wrap:anywhere}#answer{white-space:pre-wrap;overflow-wrap:anywhere;min-height:80px}footer{font-size:13px;color:#59685e}a{color:#315e48}progress{width:100%;accent-color:#315e48}small{display:block;color:#5c6b61} @media(max-width:550px){main{padding:20px 12px}.card{padding:16px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>나만의 AI 독서 선생님</h1><p>책의 어려운 부분을 질문하고, 읽은 내용을 정리해 보세요.</p></header>
+<section class="card">
+<h2>AI 모델 준비</h2>
+<p>Qwen2.5-0.5B-Instruct · 4비트 ONNX · 브라우저에서 연산</p>
+<small>처음에는 모델 다운로드가 필요합니다. 수백 MB 이상 다운로드될 수 있습니다. 작은 학습용 모델이므로 답변 정확도는 제한적입니다.</small>
+<label for="engine">실행 환경</label><select id="engine"><option value="webgpu">GPU (WebGPU) — 권장</option><option value="wasm">CPU (WASM) — 느릴 수 있음</option></select>
+<div class="actions"><button id="load">AI 모델 불러오기</button></div>
+<p id="status" class="status" role="status" aria-live="polite">모델을 불러온 뒤 질문할 수 있습니다.</p>
+<progress id="progress" max="100" value="0" hidden></progress>
+</section>
+<section class="card">
+<h2>독서 질문</h2>
+<label for="book">책 제목</label><input id="book" value="사피엔스" maxlength="120">
+<label for="task">AI 기능</label><select id="task"><option>어려운 내용 설명</option><option>핵심 내용 요약</option><option>독서 감상평 분석</option><option>토론 질문 만들기</option></select>
+<label for="content">읽은 내용 또는 질문</label><textarea id="content" maxlength="1800" placeholder="예: 인지혁명이란 무엇인가요?"></textarea>
+<div class="actions"><button id="ask" disabled>AI에게 질문하기</button><button id="sample" class="secondary">예시 질문 넣기</button></div>
+</section>
+<section class="card"><h2>AI 선생님의 답변</h2><div id="answer" role="status" aria-live="polite">아직 답변이 없습니다.</div></section>
+<footer>질문은 이 브라우저에서 처리되며 별도 추론 API를 호출하지 않습니다. 모델과 실행 라이브러리는 외부 서버에서 다운로드됩니다. AI 답변은 원문과 비교해 확인하세요. <a href="https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct">모델 정보</a> · <a href="https://huggingface.co/docs/transformers.js">Transformers.js</a></footer>
+</main>
+<script type="module">
+const $=id=>document.getElementById(id);
+let generator=null, busy=false;
+function lock(value){busy=value;$('load').disabled=value||!!generator;$('engine').disabled=value||!!generator;$('ask').disabled=value||!generator;}
+function progress(p){if(p.status==='progress'&&Number.isFinite(p.progress)){$('progress').hidden=false;$('progress').value=p.progress;$('status').textContent='다운로드 중: '+(p.file||'모델 파일')+' '+Math.round(p.progress)+'%';}else if(p.status==='ready'){$('status').textContent='모델 준비 중…';}}
+$('load').onclick=async()=>{
+ if(busy||generator)return;lock(true);$('status').textContent='실행 라이브러리 불러오는 중…';
+ try{
+ const device=$('engine').value;
+ if(device==='webgpu'&&(!navigator.gpu||!await navigator.gpu.requestAdapter()))throw new Error('WebGPU를 사용할 수 없습니다. CPU 모드를 선택하거나 최신 Chrome/Edge에서 하드웨어 가속을 확인하세요.');
+ const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1');
+ env.allowLocalModels=false;
+ generator=await pipeline('text-generation','onnx-community/Qwen2.5-0.5B-Instruct',{dtype:'q4',device,progress_callback:progress});
+ $('status').textContent='AI 모델 준비 완료 · '+device.toUpperCase();
+ }catch(e){$('status').textContent='모델 로드 실패: '+e.message+' 다시 시도하거나 CPU 모드를 선택하세요.';}
+ finally{$('progress').hidden=true;lock(false);}
+};
+$('sample').onclick=()=>{$('content').value='사피엔스의 인지혁명이 무엇인지 초보 독자도 이해하기 쉽게 설명해 줘.'};
+$('ask').onclick=async()=>{
+ if(!generator||busy)return;
+ const input=$('content').value.trim();
+ if(!input){$('answer').textContent='질문을 입력해 주세요.';return;}
+ lock(true);$('answer').textContent='답변 생성 중…';
+ try{
+ const messages=[{role:'system',content:'친절한 독서 선생님입니다. 한국어로 간결하게 답하고 확실하지 않은 사실은 모른다고 말하세요.'},{role:'user',content:'책 제목: '+$('book').value.trim()+'\n작업: '+$('task').value+'\n질문 또는 독서 메모: '+input}];
+ const result=await generator(messages,{max_new_tokens:256,do_sample:false});
+ const generated=result[0].generated_text;
+ $('answer').textContent=(Array.isArray(generated)?generated.at(-1)?.content:generated)||'빈 답변입니다. 더 짧은 질문으로 다시 시도하세요.';
+ }catch(e){$('answer').textContent='답변 생성 실패: '+e.message;}
+ finally{lock(false);}
+};
+</script>
+</body>
+</html>
